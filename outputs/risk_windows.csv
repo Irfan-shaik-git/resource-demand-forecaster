@@ -1,0 +1,9 @@
+resource,label,start,end,flagged_days,shortfall_days,peak_p90,capacity,unit,peak_gap,peak_util_p90,action
+classrooms,Lecture classrooms,2026-11-30,2026-12-11,10,7,549.0,480,room-hours/day,69.0,1.14,"Hold overflow rooms / use exam halls, stagger sessions, confirm timetable clashes."
+equipment_kits,Lab equipment kits,2026-11-30,2026-12-11,10,7,462.8,400,kit-days in use,62.8,1.16,"Pre-assemble and service kits, schedule batches, borrow from sister departments."
+library_seats,Library reading seats,2026-11-30,2026-12-11,10,8,8435.6,7200,seat-hours/day,1235.6,1.17,"Extend opening hours, open reading halls / classrooms as study space."
+science_labs,Science labs,2026-11-30,2026-12-11,10,10,193.7,160,lab-hours/day,33.7,1.21,"Split practical batches across more days, add sessions, pre-book technicians."
+textbook_copies,Textbook copies on loan,2026-11-30,2026-12-11,10,5,6114.2,5600,concurrent loans,514.2,1.09,"Shorten loan periods on exam titles, buy/borrow extra copies, push e-book access."
+classrooms,Lecture classrooms,2027-01-27,2027-01-28,2,0,484.1,480,room-hours/day,4.1,1.01,"Hold overflow rooms / use exam halls, stagger sessions, confirm timetable clashes."
+computer_labs,Computer labs,2027-02-15,2027-02-15,1,0,96.3,96,lab-hours/day,0.3,1.0,"Extend lab hours, add evening/weekend slots, stagger assignment deadlines."
+computer_labs,Computer labs,2027-02-22,2027-02-25,4,0,99.2,96,lab-hours/day,3.2,1.03,"Extend lab hours, add evening/weekend slots, stagger assignment deadlines."

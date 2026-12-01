@@ -1,0 +1,481 @@
+<meta name="claude:viewport-fit-sides" content="cover">
+<title>Resource Demand Forecaster</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+/* Layout: one column planning dashboard. Lead sentence, six resource cards, one chart panel with a what-if slider,
+   risk-window table, then method and honesty sections for a reviewer. */
+:root{
+  --bg:#f2f5f9; --surface:#ffffff; --ink:#131b26; --muted:#566377; --line:#dce2ec;
+  --accent:#2457c5; --band:#c9d8f5; --hist:#7d889b; --exam:#e8ecf4;
+  --risk:#b92d28; --risk-bg:#fbe5e3; --warn:#8f5200; --warn-bg:#fcefd6; --ok:#1c7048; --ok-bg:#dff2e8;
+  --tight:#6a5b00; --tight-bg:#f6f0c9;
+  --tip-bg:#1b2432; --tip-fg:#f1f4f9;
+  --font:'IBM Plex Sans',system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){
+  :root:not([data-theme="light"]){
+    --bg:#0e1520; --surface:#151e2b; --ink:#e7ecf4; --muted:#9aa6b9; --line:#283345;
+    --accent:#79a2ff; --band:#27427a; --hist:#7f8b9f; --exam:#1b2535;
+    --risk:#ff8179; --risk-bg:#3d1f21; --warn:#f2b45c; --warn-bg:#3a2d13; --ok:#62d09d; --ok-bg:#12301f;
+    --tight:#e6d86a; --tight-bg:#34300f;
+    --tip-bg:#e7ecf4; --tip-fg:#101722; color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#0e1520; --surface:#151e2b; --ink:#e7ecf4; --muted:#9aa6b9; --line:#283345;
+  --accent:#79a2ff; --band:#27427a; --hist:#7f8b9f; --exam:#1b2535;
+  --risk:#ff8179; --risk-bg:#3d1f21; --warn:#f2b45c; --warn-bg:#3a2d13; --ok:#62d09d; --ok-bg:#12301f;
+  --tight:#e6d86a; --tight-bg:#34300f;
+  --tip-bg:#e7ecf4; --tip-fg:#101722; color-scheme:dark;
+}
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font:15px/1.55 var(--font);-webkit-text-size-adjust:100%}
+.wrap{max-width:1120px;margin:0 auto;display:grid;gap:40px;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:28px 56px}
+h1,h2,h3{margin:0;text-wrap:balance;letter-spacing:-.01em}
+h1{font-size:1.75rem;font-weight:600;line-height:1.2}
+h2{font-size:1.2rem;font-weight:600}
+h3{font-size:1.1rem;font-weight:500;line-height:1.35}
+p{margin:0}
+.muted{color:var(--muted)}
+.sec{display:grid;gap:14px;min-width:0}
+.sec>p.sub{color:var(--muted);max-width:68ch}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+header{display:grid;gap:12px}
+header .sub{color:var(--muted);max-width:68ch}
+.demo{display:flex;gap:10px;align-items:baseline;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:9px 12px;font-size:13.5px;max-width:max-content}
+.demo b{font-family:var(--mono);font-size:11.5px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;color:var(--warn);white-space:nowrap}
+
+.lead{font-size:1.05rem;max-width:70ch}
+.lead b{font-weight:600}
+
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.card{all:unset;box-sizing:border-box;cursor:pointer;display:grid;gap:8px;align-content:start;min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px}
+.card:hover{border-color:var(--muted)}
+.card[aria-pressed="true"]{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.card:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.card .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
+.card .name{font-weight:500;line-height:1.3}
+.card .big{font-family:var(--mono);font-size:1.6rem;font-weight:500;line-height:1}
+.card .small{font-size:12.5px;color:var(--muted)}
+.meter{position:relative;height:6px;border-radius:3px;background:var(--line)}
+.meter i{position:absolute;left:0;top:0;bottom:0;border-radius:3px;background:var(--ok)}
+.meter u{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--ink);left:71.43%}
+.pill{display:inline-flex;gap:5px;align-items:center;border-radius:999px;padding:2px 9px;font-size:12px;font-weight:600;white-space:nowrap}
+.s-shortfall{background:var(--risk-bg);color:var(--risk)}
+.s-risk{background:var(--warn-bg);color:var(--warn)}
+.s-tight{background:var(--tight-bg);color:var(--tight)}
+.s-ok{background:var(--ok-bg);color:var(--ok)}
+.meter i.f-shortfall{background:var(--risk)}.meter i.f-risk{background:var(--warn)}.meter i.f-tight{background:var(--tight)}
+.note{font-size:13px;color:var(--muted)}
+
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:18px;display:grid;gap:14px;min-width:0}
+.phead{display:flex;flex-wrap:wrap;gap:16px 28px;justify-content:space-between;align-items:flex-start}
+.phead .txt{display:grid;gap:4px;flex:1 1 380px;min-width:0}
+.scn{flex:0 1 300px;display:grid;gap:6px;min-width:240px;border:1px solid var(--line);border-radius:8px;padding:10px 12px}
+.scn label{font-size:13px;font-weight:500;display:flex;justify-content:space-between;gap:10px}
+.scn label output{font-family:var(--mono)}
+.scn input[type=range]{width:100%;accent-color:var(--accent);margin:2px 0}
+.scn .row{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:12.5px;color:var(--muted)}
+.btn{font:inherit;font-size:13px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:6px;padding:4px 10px;cursor:pointer}
+.btn:hover{border-color:var(--muted)}
+.btn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.ctl{display:flex;flex-wrap:wrap;gap:10px 20px;justify-content:space-between;align-items:center}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--muted)}
+.legend span{display:inline-flex;gap:6px;align-items:center}
+.sw{display:inline-block;width:18px;height:0;border-top:2px solid var(--hist)}
+.sw.fc{border-top-color:var(--accent);border-top-width:3px}
+.sw.cap{border-top:2px dashed var(--ink)}
+.sw.band{height:10px;border:0;background:var(--band);border-radius:2px;width:18px}
+.sw.exam{height:10px;border:1px solid var(--line);background:var(--exam);border-radius:2px;width:18px}
+.sw.dot{width:9px;height:9px;border:0;border-radius:50%;background:var(--risk)}
+.seg{display:inline-flex;gap:4px}
+.chart{position:relative;min-width:0}
+.chart svg{display:block;max-width:100%;touch-action:pan-y}
+.chart svg:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.gl{stroke:var(--line);stroke-width:1;fill:none}
+.ax text,.lab{fill:var(--muted);font-size:11.5px;font-family:var(--font)}
+.hl{fill:none;stroke:var(--hist);stroke-width:1.4;stroke-linejoin:round}
+.fl{fill:none;stroke:var(--accent);stroke-width:2;stroke-linejoin:round}
+.bd{fill:var(--band);stroke:none}
+.ex{fill:var(--exam);stroke:none}
+.cp{stroke:var(--ink);stroke-width:1.2;stroke-dasharray:5 4;fill:none}
+.og{stroke:var(--muted);stroke-width:1;fill:none}
+.rd{fill:var(--risk);stroke:var(--surface);stroke-width:1}
+.xh{stroke:var(--muted);stroke-width:1;fill:none}
+.xd{fill:var(--accent);stroke:var(--surface);stroke-width:2}
+.tip{position:absolute;pointer-events:none;background:var(--tip-bg);color:var(--tip-fg);padding:8px 10px;border-radius:6px;font-size:12.5px;line-height:1.5;white-space:nowrap;z-index:5;box-shadow:0 2px 10px rgba(0,0,0,.22)}
+.tip b{font-family:var(--mono);font-weight:500}
+.scroll{overflow-x:auto;min-width:0}
+.tbl{width:100%;border-collapse:collapse;font-size:14px;min-width:620px}
+.tbl th{font-size:11.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);text-align:left;padding:8px 12px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl .n{text-align:right;font-variant-numeric:tabular-nums;font-family:var(--mono);font-size:13px;white-space:nowrap}
+.tbl th.n{text-align:right}
+.tbl tr:last-child td{border-bottom:0}
+.tbl .best{font-weight:600;color:var(--ok)}
+.tblwrap{max-height:420px;overflow:auto}
+.tblwrap .tbl th{position:sticky;top:0;background:var(--surface)}
+.plain{background:var(--surface);border:1px solid var(--line);border-radius:8px}
+
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+.steps>li{background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:14px;display:grid;gap:6px;align-content:start;min-width:0}
+.steps .k{font-family:var(--mono);font-size:12px;color:var(--accent);font-weight:500}
+.steps h3{font-size:1rem;font-weight:600}
+.steps p,.steps ul{font-size:14px;color:var(--muted);margin:0}
+.steps ul{padding-left:18px;display:grid;gap:2px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.two>div{min-width:0}
+.facts{margin:0;padding-left:20px;display:grid;gap:8px;max-width:75ch}
+footer{font-size:13px;color:var(--muted);display:flex;flex-wrap:wrap;gap:6px 18px}
+footer a{color:var(--accent)}
+@media (max-width:560px){
+  h1{font-size:1.45rem}
+  .panel{padding:14px 12px}
+  .demo{display:block}
+  .demo b{margin-right:8px}
+}
+@media (prefers-reduced-motion:no-preference){.meter i{transition:width .25s ease}}
+</style>
+<!--BODY-->
+<div class="wrap">
+  <header>
+    <h1>Resource Demand Forecaster</h1>
+    <p class="sub">Predicts daily demand for classrooms, labs, library seats, textbooks and equipment from the academic calendar and student numbers, and shows which days will exceed capacity weeks before they happen.</p>
+    <p class="demo"><b>Demo data</b><span>Simulated for a university of 11,000 students. Load real booking records to plan with it.</span></p>
+  </header>
+
+  <section class="sec" aria-labelledby="h-glance">
+    <h2 id="h-glance">Next 90 days at a glance</h2>
+    <p class="lead" id="lead"></p>
+    <div class="cards" id="cards"></div>
+    <p class="note">Each bar is the highest expected demand (high case, P90) as a share of capacity. The vertical tick marks 100%. Select a card to see its forecast.</p>
+  </section>
+
+  <section class="sec" aria-labelledby="h-fc">
+    <h2 id="h-fc">Forecast by resource</h2>
+    <div class="panel">
+      <div class="phead">
+        <div class="txt">
+          <h3 id="headline"></h3>
+          <p class="note" id="meta"></p>
+        </div>
+        <div class="scn">
+          <label for="grow">What if enrolment grows? <output id="growOut" for="grow">+0%</output></label>
+          <input type="range" id="grow" min="0" max="15" step="1" value="0">
+          <div class="row"><span>Extra students arrive <span id="growFrom"></span></span><button type="button" class="btn" id="reset">Reset</button></div>
+        </div>
+      </div>
+      <div class="ctl">
+        <div class="legend" aria-hidden="false">
+          <span><i class="sw"></i>Actual demand</span>
+          <span><i class="sw fc"></i>Forecast (median)</span>
+          <span><i class="sw band"></i>Likely range, median to high case</span>
+          <span><i class="sw cap"></i>Capacity</span>
+          <span><i class="sw exam"></i>Exam period</span>
+          <span><i class="sw dot"></i>High case above capacity</span>
+        </div>
+        <div class="seg" role="group" aria-label="View">
+          <button type="button" class="btn" id="vChart" aria-pressed="true">Chart</button>
+          <button type="button" class="btn" id="vTable" aria-pressed="false">Table</button>
+        </div>
+      </div>
+      <div class="chart" id="chart"></div>
+      <div class="tblwrap" id="tableView" hidden></div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="h-win">
+    <h2 id="h-win">When to act</h2>
+    <p class="sub">Runs of days where the high case passes capacity, with what each one calls for. This table follows the what-if slider above.</p>
+    <div class="plain scroll" id="windows"></div>
+  </section>
+
+  <section class="sec" aria-labelledby="h-how">
+    <h2 id="h-how">How the forecast is made</h2>
+    <ol class="steps">
+      <li><span class="k">Inputs</span><h3>History and plans</h3>
+        <p>Three years of daily demand per resource, the registrar's academic calendar, and the admissions plan for student numbers.</p></li>
+      <li><span class="k">Features</span><h3>What the model sees</h3>
+        <ul><li>Weekday, holidays and days around them</li><li>Teaching, mid-sem, end-sem, break, summer</li><li>Days to the next exam and since the last</li><li>Weeks into the semester</li></ul></li>
+      <li><span class="k">Model</span><h3>Demand per student</h3>
+        <p>One gradient boosting model per resource predicts demand per enrolled student, then multiplies by planned enrolment. That is why the what-if slider is exact.</p></li>
+      <li><span class="k">Output</span><h3>Median and high case</h3>
+        <p id="factorNote"></p></li>
+    </ol>
+  </section>
+
+  <section class="sec" aria-labelledby="h-bt">
+    <h2 id="h-bt">How accurate has it been?</h2>
+    <p class="sub" id="btIntro"></p>
+    <div class="plain scroll" id="btTable"></div>
+    <p class="note">Error is WAPE: total absolute error divided by total demand, so lower is better. The best of the three in each row is marked green.</p>
+    <div class="two">
+      <div class="panel" id="flagA"></div>
+      <div class="panel" id="flagB"></div>
+    </div>
+  </section>
+
+  <section class="sec" aria-labelledby="h-lim">
+    <h2 id="h-lim">Limits to know about</h2>
+    <ul class="facts">
+      <li>The data here is simulated, so the accuracy figures describe the method, not a real campus. Re-run the backtest on real records first.</li>
+      <li>The simple calendar average is as good as the model for classrooms, science labs and equipment kits. The model wins where demand builds before exams, such as library seats and textbooks.</li>
+      <li>The high-case warning catches most real shortfalls but raises many false alarms. Pick the threshold by what a missed shortfall costs compared with an unneeded extra room.</li>
+      <li>Train on requested demand (bookings, waitlists), not only utilised units. Utilisation stops at capacity, which hides the peaks you want to predict.</li>
+      <li>Policy changes such as e-books or hybrid classes, and one-off events such as fests, are not modelled. Retrain monthly and compare forecast with actual.</li>
+    </ul>
+  </section>
+
+  <footer>
+    <span id="stamp"></span>
+    <span>Python, pandas, scikit-learn. This page is a single file with its data embedded.</span>
+    <a id="repo" href="/*REPO*/" hidden>Source code</a>
+  </footer>
+</div>
+
+<script>
+const DATA = /*DATA*/null;
+const $ = (s, el = document) => el.querySelector(s);
+const MS = 864e5;
+const T = s => Date.parse(s + 'T00:00:00Z');
+const MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const PHASE = ['Teaching','Mid-sem exams','End-sem exams','Break','Summer term'];
+const LABEL = {shortfall:'Shortfall', risk:'At risk', tight:'Tight', ok:'OK'};
+const GLYPH = {shortfall:'▲', risk:'◆', tight:'●', ok:'✓'};
+const RANK = {shortfall:3, risk:2, tight:1, ok:0};
+const KEYS = Object.keys(DATA.resources);
+const fmtD = (s, y) => { const d = new Date(T(s)); return d.getUTCDate() + ' ' + MON[d.getUTCMonth()] + (y ? ' ' + d.getUTCFullYear() : ''); };
+const fmtDow = s => new Date(T(s)).toLocaleDateString('en-GB', {weekday:'short', timeZone:'UTC'});
+const fmtN = n => Math.round(n).toLocaleString('en-IN');
+const pct = x => Math.round(x * 100) + '%';
+const state = {sel: null, growth: 0, view: 'chart', hi: null};
+
+function risk(p50, p90, cap){ return p50 > cap ? 'shortfall' : p90 > cap ? 'risk' : p90 > 0.9 * cap ? 'tight' : 'ok'; }
+function rowsFor(key){
+  const r = DATA.resources[key], from = T(DATA.growthFrom), g = state.growth;
+  return r.fc.map(([d, a, b, ph]) => {
+    const k = T(d) >= from ? 1 + g : 1, p50 = a * k, p90 = b * k;
+    return {d, p50, p90, ph, risk: risk(p50, p90, r.cap)};
+  });
+}
+function windows(rows){
+  const out = []; let cur = null;
+  for (const x of rows){
+    if (RANK[x.risk] < 2) continue;
+    if (cur && (T(x.d) - T(cur.end)) / MS <= 3){ cur.end = x.d; cur.days++; }
+    else { cur = {start: x.d, end: x.d, days: 1, short: 0, peak: 0}; out.push(cur); }
+    if (x.risk === 'shortfall') cur.short++;
+    cur.peak = Math.max(cur.peak, x.p90);
+  }
+  return out;
+}
+function summary(key){
+  const r = DATA.resources[key], rows = rowsFor(key), w = windows(rows);
+  const peak = Math.max(...rows.map(x => x.p90)) / r.cap;
+  const worst = rows.reduce((a, x) => RANK[x.risk] > RANK[a] ? x.risk : a, 'ok');
+  const flagged = rows.filter(x => RANK[x.risk] >= 2);
+  return {key, r, rows, w, peak, worst, flagged: flagged.length, first: flagged.length ? flagged[0].d : null};
+}
+
+function renderLead(S){
+  const hit = S.filter(s => s.flagged > 0);
+  const el = $('#lead');
+  const scn = state.growth > 0 ? ` With ${state.growth}% more students from ${fmtD(DATA.growthFrom)}, the picture is shown below.` : '';
+  if (!hit.length){
+    el.innerHTML = `No resource is forecast to exceed capacity between ${fmtD(DATA.origin)} and ${fmtD(DATA.end, true)}.${scn}`;
+    return;
+  }
+  const first = hit.map(s => s.first).sort()[0];
+  const firstNames = hit.filter(s => s.first === first).map(s => s.r.label.toLowerCase());
+  el.innerHTML = `<b>${hit.length} of ${S.length} resources</b> are forecast to exceed capacity before ${fmtD(DATA.end, true)}. The earliest is on <b>${fmtD(first)}</b> (${firstNames.slice(0, 2).join(' and ')}${firstNames.length > 2 ? ' and others' : ''}).${scn}`;
+}
+function renderCards(S){
+  $('#cards').innerHTML = S.map(s => {
+    const w = Math.min(s.peak / 1.4, 1) * 100;
+    const sub = s.flagged ? `${s.flagged} day${s.flagged > 1 ? 's' : ''} flagged, first ${fmtD(s.first)}` : 'No days flagged';
+    return `<button type="button" class="card" data-k="${s.key}" aria-pressed="${s.key === state.sel}">
+      <span class="top"><span class="name">${s.r.label}</span><span class="pill s-${s.worst}">${GLYPH[s.worst]} ${LABEL[s.worst]}</span></span>
+      <span class="big">${pct(s.peak)}</span>
+      <span class="small">peak high-case demand vs capacity</span>
+      <span class="meter"><i class="f-${s.worst}" style="width:${w}%"></i><u></u></span>
+      <span class="small">${sub}</span></button>`;
+  }).join('');
+}
+function headline(s){
+  const r = s.r, last = s.rows[s.rows.length - 1].d;
+  if (!s.w.length){
+    const worst = s.rows.reduce((a, x) => x.p90 > a.p90 ? x : a);
+    return `${r.label} stay within capacity through ${fmtD(last, true)}. The busiest day is ${fmtD(worst.d)} at ${pct(worst.p90 / r.cap)} in the high case.`;
+  }
+  const w = s.w[0];
+  const rest = s.w.length > 1 ? `, then ${s.w.length - 1} more window${s.w.length > 2 ? 's' : ''}` : '';
+  return `${r.label} are forecast to pass capacity from ${fmtD(w.start)} to ${fmtD(w.end)}${rest}. Peak high-case demand is ${pct(s.peak)} of capacity.`;
+}
+function renderPanel(s){
+  $('#headline').textContent = headline(s);
+  $('#meta').textContent = `Demand in ${s.r.unit}. Capacity ${fmtN(s.r.cap)}. ${fmtN(DATA.students)} students enrolled now.`;
+  const t = $('#tableView');
+  if (state.view === 'table'){
+    $('#chart').hidden = true; t.hidden = false;
+    t.innerHTML = `<table class="tbl"><thead><tr><th>Date</th><th>Phase</th><th class="n">Median</th><th class="n">High case</th><th class="n">% of capacity</th><th>Status</th></tr></thead><tbody>` +
+      s.rows.map(x => `<tr><td>${fmtDow(x.d)} ${fmtD(x.d)}</td><td>${PHASE[x.ph]}</td><td class="n">${fmtN(x.p50)}</td><td class="n">${fmtN(x.p90)}</td><td class="n">${pct(x.p90 / s.r.cap)}</td><td><span class="pill s-${x.risk}">${GLYPH[x.risk]} ${LABEL[x.risk]}</span></td></tr>`).join('') + `</tbody></table>`;
+  } else {
+    t.hidden = true; $('#chart').hidden = false; drawChart(s);
+  }
+}
+
+function niceStep(raw){ const p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; }
+function drawChart(s){
+  const box = $('#chart'), r = s.r;
+  const W = Math.max(300, Math.floor(box.clientWidth)), narrow = W < 560, H = narrow ? 300 : 350;
+  const m = {l: narrow ? 46 : 56, r: 14, t: 14, b: 30};
+  const hist = r.hist.map(([d, v, ph]) => ({d, v, ph}));
+  const all = [...hist.map(x => ({d: x.d, ph: x.ph, a: x.v})), ...s.rows.map(x => ({d: x.d, ph: x.ph, p50: x.p50, p90: x.p90, risk: x.risk}))];
+  const x0 = T(all[0].d), x1 = T(all[all.length - 1].d), pw = W - m.l - m.r, phh = H - m.t - m.b;
+  const X = d => m.l + (T(d) - x0) / (x1 - x0) * pw;
+  const raw = Math.max(r.cap * 1.12, ...s.rows.map(x => x.p90), ...hist.map(x => x.v)) * 1.04;
+  const step = niceStep(raw / 5), ymax = Math.ceil(raw / step) * step;
+  const Y = v => m.t + phh - v / ymax * phh;
+  const dayW = pw / ((x1 - x0) / MS);
+  let g = '';
+  // exam shading
+  for (let i = 0; i < all.length; i++){
+    if (all[i].ph !== 1 && all[i].ph !== 2) continue;
+    let j = i; while (j + 1 < all.length && (all[j + 1].ph === 1 || all[j + 1].ph === 2)) j++;
+    g += `<rect class="ex" x="${(X(all[i].d) - dayW / 2).toFixed(1)}" y="${m.t}" width="${((j - i + 1) * dayW).toFixed(1)}" height="${phh}"/>`;
+    i = j;
+  }
+  // grid + y labels
+  let ax = '';
+  for (let v = 0; v <= ymax + 1e-9; v += step){
+    g += `<line class="gl" x1="${m.l}" x2="${W - m.r}" y1="${Y(v).toFixed(1)}" y2="${Y(v).toFixed(1)}"/>`;
+    ax += `<text x="${m.l - 8}" y="${(Y(v) + 4).toFixed(1)}" text-anchor="end">${fmtN(v)}</text>`;
+  }
+  // x labels: first of each month
+  const sd = new Date(x0), ed = new Date(x1);
+  for (let y = sd.getUTCFullYear(), mo = sd.getUTCMonth() + 1;; mo++){
+    if (mo > 11){ mo = 0; y++; }
+    const ts = Date.UTC(y, mo, 1); if (ts > x1) break;
+    const x = m.l + (ts - x0) / (x1 - x0) * pw;
+    g += `<line class="gl" x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${m.t + phh}" y2="${m.t + phh + 4}"/>`;
+    ax += `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle">${MON[mo]}${mo === 0 ? ' ' + y : ''}</text>`;
+  }
+  const path = (arr, fx, fy) => arr.map((p, i) => (i ? 'L' : 'M') + fx(p).toFixed(1) + ' ' + fy(p).toFixed(1)).join('');
+  const band = path(s.rows, x => X(x.d), x => Y(x.p90)) + 'L' + s.rows.slice().reverse().map(x => X(x.d).toFixed(1) + ' ' + Y(x.p50).toFixed(1)).join('L') + 'Z';
+  g += `<path class="bd" d="${band}"/>`;
+  g += `<path class="hl" d="${path(hist, x => X(x.d), x => Y(x.v))}"/>`;
+  g += `<path class="fl" d="${path(s.rows, x => X(x.d), x => Y(x.p50))}"/>`;
+  g += `<line class="cp" x1="${m.l}" x2="${W - m.r}" y1="${Y(r.cap).toFixed(1)}" y2="${Y(r.cap).toFixed(1)}"/>`;
+  const xo = X(s.rows[0].d);
+  g += `<line class="og" x1="${xo.toFixed(1)}" x2="${xo.toFixed(1)}" y1="${m.t}" y2="${m.t + phh}"/>`;
+  g += s.rows.filter(x => RANK[x.risk] >= 2).map(x => `<circle class="rd" cx="${X(x.d).toFixed(1)}" cy="${Y(x.p90).toFixed(1)}" r="3"/>`).join('');
+  const labY = Y(r.cap) > m.t + 16 ? Y(r.cap) - 6 : Y(r.cap) + 14;
+  const txt = `<text class="lab" x="${m.l + 6}" y="${labY.toFixed(1)}">Capacity ${fmtN(r.cap)}</text>` +
+    `<text class="lab" x="${(xo - 6).toFixed(1)}" y="${m.t + 12}" text-anchor="end">Actual</text>` +
+    `<text class="lab" x="${(xo + 6).toFixed(1)}" y="${m.t + 12}">Forecast from ${fmtD(s.rows[0].d)}</text>`;
+  g += `<line id="xh" class="xh" x1="0" x2="0" y1="${m.t}" y2="${m.t + phh}" visibility="hidden"/><circle id="xd" class="xd" r="4" cx="0" cy="0" visibility="hidden"/>`;
+  g += `<rect x="${m.l}" y="${m.t}" width="${pw}" height="${phh}" fill="none" pointer-events="all" style="cursor:crosshair"/>`;
+  box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" tabindex="0" aria-label="${headline(s).replace(/"/g, '')} Use the Table view for exact values."><g class="ax">${ax}</g>${g}${txt}</svg><div class="tip" id="tip" hidden></div>`;
+
+  const svg = $('svg', box), tip = $('#tip', box), xh = $('#xh', box), xd = $('#xd', box);
+  function show(i){
+    i = Math.max(0, Math.min(all.length - 1, i)); state.hi = i;
+    const p = all[i], x = X(p.d), fc = p.p50 !== undefined, val = fc ? p.p50 : p.a;
+    xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
+    xd.setAttribute('cx', x); xd.setAttribute('cy', Y(val)); xd.setAttribute('visibility', 'visible');
+    tip.hidden = false;
+    tip.innerHTML = `<b>${fmtDow(p.d)} ${fmtD(p.d, true)}</b> · ${PHASE[p.ph]}<br>` + (fc
+      ? `Forecast (median) <b>${fmtN(p.p50)}</b> · ${pct(p.p50 / r.cap)}<br>High case <b>${fmtN(p.p90)}</b> · ${pct(p.p90 / r.cap)}<br>Status: ${LABEL[p.risk]}`
+      : `Actual demand <b>${fmtN(p.a)}</b> · ${pct(p.a / r.cap)} of capacity`);
+    const tw = tip.offsetWidth;
+    tip.style.left = Math.max(0, Math.min(W - tw, x > W * 0.6 ? x - tw - 12 : x + 12)) + 'px';
+    tip.style.top = (m.t + 22) + 'px';
+  }
+  function hide(){ tip.hidden = true; xh.setAttribute('visibility', 'hidden'); xd.setAttribute('visibility', 'hidden'); state.hi = null; }
+  svg.addEventListener('pointermove', e => {
+    const mx = e.clientX - svg.getBoundingClientRect().left;
+    if (mx < m.l || mx > W - m.r){ hide(); return; }
+    show(Math.round((mx - m.l) / dayW - 0.5));
+  });
+  svg.addEventListener('pointerleave', hide);
+  svg.addEventListener('keydown', e => {
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight'){
+      e.preventDefault(); show((state.hi ?? hist.length) + (e.key === 'ArrowLeft' ? -1 : 1));
+    } else if (e.key === 'Escape') hide();
+  });
+  svg.addEventListener('blur', hide);
+}
+
+function renderWindows(S){
+  const rows = [];
+  S.forEach(s => s.w.forEach(w => rows.push({s, w})));
+  rows.sort((a, b) => a.w.start < b.w.start ? -1 : a.w.start > b.w.start ? 1 : b.w.peak / b.s.r.cap - a.w.peak / a.s.r.cap);
+  const el = $('#windows');
+  if (!rows.length){ el.innerHTML = `<p style="padding:16px">No resource passes capacity in the high case during this period.</p>`; return; }
+  el.innerHTML = `<table class="tbl" style="min-width:760px"><thead><tr><th>Resource</th><th>Window</th><th class="n">Days</th><th class="n">Peak demand</th><th class="n">Over capacity by</th><th>Suggested action</th></tr></thead><tbody>` +
+    rows.map(({s, w}) => {
+      const same = w.start === w.end ? fmtD(w.start) : fmtD(w.start) + ' to ' + fmtD(w.end);
+      const kind = w.short ? 'shortfall' : 'risk';
+      return `<tr><td><b style="font-weight:500">${s.r.label}</b><br><span class="pill s-${kind}">${GLYPH[kind]} ${LABEL[kind]}</span></td><td>${same}</td><td class="n">${w.days}</td><td class="n">${fmtN(w.peak)} (${pct(w.peak / s.r.cap)})</td><td class="n">+${fmtN(Math.max(0, w.peak - s.r.cap))} ${s.r.unit}</td><td>${s.r.action}</td></tr>`;
+    }).join('') + `</tbody></table>`;
+}
+
+function renderStatic(){
+  const f = KEYS.map(k => DATA.resources[k].factor), lo = Math.min(...f).toFixed(2), hi = Math.max(...f).toFixed(2);
+  $('#factorNote').textContent = `The median is the most likely demand. The high case is the median times a safety factor learned from past misses (${lo} to ${hi} here). Days where the high case passes capacity are flagged.`;
+  const b = DATA.backtest;
+  $('#btIntro').textContent = `Each test hid the next ${b.horizon} days, forecast them, then compared with what happened. This was repeated from ${b.folds + 1} starting points, each time training only on earlier data.`;
+  $('#btTable').innerHTML = `<table class="tbl"><thead><tr><th>Resource</th><th class="n">Same day last year</th><th class="n">Calendar average</th><th class="n">This model</th><th class="n">High case coverage</th></tr></thead><tbody>` +
+    b.rows.map(([n, a, p, g, c]) => {
+      const best = Math.min(a, p, g), cell = v => `<td class="n ${v === best ? 'best' : ''}">${(v * 100).toFixed(1)}%</td>`;
+      return `<tr><td>${n}</td>${cell(a)}${cell(p)}${cell(g)}<td class="n">${pct(c)}</td></tr>`;
+    }).join('') + `</tbody></table>`;
+  const fl = b.flags, ev = fl.events;
+  const rec = x => Math.round(x.tp / (x.tp + x.fn) * 100);
+  $('#flagA').innerHTML = `<h3>Catching real shortfalls</h3><p class="note">Across ${fl.days.toLocaleString('en-IN')} tested resource-days, demand really exceeded capacity on ${ev}.</p>` +
+    `<p><b style="font-family:var(--mono);font-weight:500">${fl.p90.tp} of ${ev}</b> were warned about by the high case (${rec(fl.p90)}%). The median alone caught ${fl.p50.tp}, and last year's pattern caught ${fl.naive.tp}.</p>`;
+  $('#flagB').innerHTML = `<h3>The price: false alarms</h3><p class="note">Days warned about where demand stayed within capacity.</p>` +
+    `<p>The high case raised <b style="font-family:var(--mono);font-weight:500">${fl.p90.fp}</b> false alarms. The median raised ${fl.p50.fp}. Choose the warning level by whether a missed shortfall costs more than an unneeded extra room.</p>`;
+  $('#growFrom').textContent = 'on ' + fmtD(DATA.growthFrom, true);
+  $('#stamp').textContent = `Forecast generated for ${fmtD(DATA.origin, true)} to ${fmtD(DATA.end, true)}.`;
+  const repo = '/*REPO*/';
+  if (repo){ const a = $('#repo'); a.hidden = false; a.href = repo; a.target = '_blank'; a.rel = 'noopener'; }
+}
+
+function renderAll(){
+  const S = KEYS.map(summary);
+  if (!state.sel) state.sel = S.slice().sort((a, b) => b.peak - a.peak)[0].key;
+  renderLead(S); renderCards(S); renderWindows(S);
+  renderPanel(S.find(s => s.key === state.sel));
+}
+
+$('#cards').addEventListener('click', e => {
+  const c = e.target.closest('.card'); if (!c) return;
+  state.sel = c.dataset.k; renderAll();
+  const p = $('#h-fc'); if (p && window.innerWidth < 720) p.scrollIntoView({behavior: 'smooth', block: 'start'});
+});
+$('#grow').addEventListener('input', e => {
+  state.growth = +e.target.value / 100; $('#growOut').textContent = '+' + e.target.value + '%'; renderAll();
+});
+$('#reset').addEventListener('click', () => { $('#grow').value = 0; state.growth = 0; $('#growOut').textContent = '+0%'; renderAll(); });
+function setView(v){
+  state.view = v;
+  $('#vChart').setAttribute('aria-pressed', v === 'chart'); $('#vTable').setAttribute('aria-pressed', v === 'table');
+  renderPanel(summary(state.sel));
+}
+$('#vChart').addEventListener('click', () => setView('chart'));
+$('#vTable').addEventListener('click', () => setView('table'));
+let lastW = 0;
+new ResizeObserver(() => {
+  const w = $('#chart').clientWidth;
+  if (state.view === 'chart' && w && Math.abs(w - lastW) > 1){ lastW = w; drawChart(summary(state.sel)); }
+}).observe($('#chart'));
+
+renderStatic();
+renderAll();
+</script>
